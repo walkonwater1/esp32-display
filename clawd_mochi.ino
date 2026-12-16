@@ -41,6 +41,12 @@ const char* AP_SSID = "ClaWD-Mochi";
 const char* SETUP_AP_SSID = "Clawd-Mochi-Setup";
 const unsigned long CONNECT_TIMEOUT_MS = 15000;
 const int WIFI_TX_POWER_DBM = 11;
+// 静态 IP（避免 DHCP 每次分配不同地址导致推送链路断开）
+#include <IPAddress.h>
+const IPAddress STATIC_IP(192, 168, 2, 122);
+const IPAddress STATIC_GW(192, 168, 2, 1);
+const IPAddress STATIC_MASK(255, 255, 255, 0);
+const IPAddress STATIC_DNS(223, 5, 5, 5);
 WebServer server(80);
 Preferences preferences;
 
@@ -124,7 +130,7 @@ WeatherData weather;
 unsigned long lastWeatherFetchAt = 0;
 bool          weatherFetching      = false;
 bool          weatherRefreshPending = false;
-// Claude 事件到来时是否自动切回表情视图（false = 天气视图不被 Claude 事件打断）
+// Agent（Codex）事件到来时是否自动切回表情视图（false = 天气视图不被 Agent 事件打断）
 bool          autoClaudeView     = true;
 
 // 由外部（如 RK3588）推送的两行系统状态
@@ -347,6 +353,7 @@ bool tryConnectWiFi() {
   if (cfgSSID.length() == 0) return false;
 
   WiFi.mode(WIFI_STA);
+  WiFi.config(STATIC_IP, STATIC_GW, STATIC_MASK, STATIC_DNS);
   esp_wifi_set_max_tx_power(WIFI_TX_POWER_DBM * 4);
   WiFi.begin(cfgSSID.c_str(), cfgPass.c_str());
   const unsigned long startAt = millis();
@@ -651,7 +658,7 @@ void startAiMode(uint8_t mode) {
   aiFrameIndex = 0;
   aiLastFrameAt = millis();
   aiLastStateAt = aiLastFrameAt;
-  // 用户选择"天气不被 Claude 打断"时，记录状态并在天气视图显示，不切屏
+  // 用户选择"天气不被 Agent 打断"时，记录状态并在天气视图显示，不切屏
   if (!autoClaudeView && currentView == VIEW_WEATHER) {
     drawWeatherAiStatus();
     return;
@@ -667,11 +674,14 @@ void drawCodeView() {
   tft.fillScreen(C_DARKBG);
   tft.fillRect(0, 0,          DISP_W, 4, C_ORANGE);
   tft.fillRect(0, DISP_H - 4, DISP_W, 4, C_ORANGE);
-  tft.setTextColor(C_ORANGE); tft.setTextSize(4);
-  tft.setCursor((DISP_W - 144) / 2, DISP_H / 2 - 52); tft.print("Claude");
-  tft.setTextColor(C_WHITE);  tft.setTextSize(4);
-  tft.setCursor((DISP_W - 96) / 2,  DISP_H / 2 + 8);  tft.print("Code");
-  tft.fillRect((DISP_W - 96) / 2, DISP_H / 2 + 52, 96, 3, C_ORANGE);
+  tft.setTextSize(4);
+  const int16_t tx = (DISP_W - 120) / 2;   // "Codex" = 5 × 24px
+  const int16_t ty = DISP_H / 2 - 24;
+  tft.setTextColor(C_ORANGE);
+  tft.setCursor(tx, ty); tft.print("Code");
+  tft.setTextColor(C_WHITE);
+  tft.print("x");
+  tft.fillRect(tx, ty + 48, 120, 3, C_ORANGE);
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -931,25 +941,43 @@ void drawSysLineWithDegree(const String& s, int16_t x, int16_t y, uint16_t col) 
   }
 }
 
-// ── 迷你 Clawd 螃蟹（复用 LOGO_TRIS 矢量，缩到 ~24px）──
-void drawMiniClawd(int16_t cx, int16_t cy, uint16_t col) {
-  const float sc = 0.13f;   // 原 logo 约 180px -> ~24px
-  for (uint16_t i = 0; i < LOGO_TRI_COUNT; i++) {
-    int16_t x1 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][0]) - LOGO_CX) * sc) + cx;
-    int16_t y1 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][1]) - LOGO_CY) * sc) + cy;
-    int16_t x2 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][2]) - LOGO_CX) * sc) + cx;
-    int16_t y2 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][3]) - LOGO_CY) * sc) + cy;
-    int16_t x3 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][4]) - LOGO_CX) * sc) + cx;
-    int16_t y3 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][5]) - LOGO_CY) * sc) + cy;
-    tft.fillTriangle(x1, y1, x2, y2, x3, y3, col);
-  }
+// ── 迷你 Codex 标志：官方 Codex 图形光栅化为 24×24 单色位图 ──
+static const uint8_t CODEX_ICON[24 * 3] PROGMEM = {
+  0x00, 0xF8, 0x00,
+  0x03, 0xFC, 0x00,
+  0x03, 0xFF, 0xF0,
+  0x07, 0xFF, 0xF8,
+  0x0F, 0xFF, 0xF8,
+  0x1F, 0xFF, 0xFC,
+  0x7F, 0xFF, 0xFC,
+  0x7F, 0xFF, 0xFC,
+  0xFD, 0xFF, 0xFC,
+  0xFC, 0xFF, 0xFC,
+  0xFE, 0x7F, 0xFE,
+  0xFE, 0x7F, 0xFF,
+  0xFE, 0x7F, 0xFF,
+  0x7E, 0x7F, 0xFF,
+  0x3C, 0xFF, 0xFF,
+  0x3D, 0xF0, 0x3F,
+  0x3F, 0xFF, 0xFE,
+  0x3F, 0xFF, 0xFE,
+  0x3F, 0xFF, 0xF8,
+  0x3F, 0xFF, 0xF0,
+  0x1F, 0xFF, 0xE0,
+  0x0F, 0xFF, 0xC0,
+  0x00, 0x3F, 0xC0,
+  0x00, 0x1F, 0x00,
+};
+
+void drawCodexIcon(int16_t x, int16_t y, uint16_t col) {
+  tft.drawBitmap(x, y, CODEX_ICON, 24, 24, col);
 }
 
-// 天气视图中部显示当前 Claude 状态（CLEAR 与性能行之间）
+// 天气视图中部显示当前 Agent（Codex）状态（CLEAR 与性能行之间）
 // 清掉旧状态再画，aiMode 为 NONE 时只清空
 void drawWeatherAiStatus() {
   const int16_t y = 122;
-  tft.fillRect(0, y - 2, DISP_W, 22, C_DARKBG);
+  tft.fillRect(0, y - 4, DISP_W, 28, C_DARKBG);
   if (aiMode == AI_MODE_NONE) return;
 
   const char* label = "";
@@ -962,11 +990,11 @@ void drawWeatherAiStatus() {
     default: return;
   }
 
-  // 迷你螃蟹 + 状态文字，整体居中
+  // Codex 标志 + 状态文字，整体居中
   const int16_t labelW = strlen(label) * 12;
   const int16_t groupW = labelW + 34;
   const int16_t gx = (DISP_W - groupW) / 2;
-  drawMiniClawd(gx + 13, y + 10, C_ORANGE);
+  drawCodexIcon(gx, y - 2, C_ORANGE);
   tft.setTextColor(C_ORANGE); tft.setTextSize(2);
   tft.setCursor(gx + 34, y); tft.print(label);
 }
@@ -1019,7 +1047,7 @@ void drawWeatherView() {
   tft.setCursor((DISP_W - condw) / 2, 92);
   tft.print(cond);
 
-  // Claude 状态（CLEAR 与性能行之间）
+  // Agent（Codex）状态（CLEAR 与性能行之间）
   drawWeatherAiStatus();
 
   // 两行系统状态
@@ -1364,9 +1392,9 @@ canvas{width:100%;border-radius:8px;border:1.5px solid #38343a;
   </button>
 </div>
 
-<div class="sec">// Claude 联动</div>
+<div class="sec">// Codex 联动</div>
 <div class="ctrl">
-  <button class="cbtn on" id="autoBtn" onclick="toggleAuto()">Claude 事件切回表情</button>
+  <button class="cbtn on" id="autoBtn" onclick="toggleAuto()">Codex 事件切回表情</button>
 </div>
 
 <div class="sec">// AI 表情</div>
@@ -1569,13 +1597,13 @@ async function toggleBL() {
   b.classList.toggle('dim', !blOn);
 }
 
-// Claude 事件是否切回表情（true）还是保持天气（false）
+// Codex 事件是否切回表情（true）还是保持天气（false）
 let autoClaude = true;
 async function toggleAuto() {
   autoClaude = !autoClaude;
   await req('/weather/auto?on=' + (autoClaude ? 1 : 0));
   const b = document.getElementById('autoBtn');
-  b.textContent = autoClaude ? 'Claude 事件切回表情' : '天气不被 Claude 打断';
+  b.textContent = autoClaude ? 'Codex 事件切回表情' : '天气不被 Codex 打断';
   b.classList.toggle('on', autoClaude);
 }
 
@@ -1721,7 +1749,7 @@ async function clearAll() {
     if (j.auto_claude === false) {
       autoClaude = false;
       const ab = document.getElementById('autoBtn');
-      ab.textContent = '天气不被 Claude 打断';
+      ab.textContent = '天气不被 Codex 打断';
       ab.classList.remove('on');
     }
   } catch(e) {}
@@ -1983,7 +2011,7 @@ void routeWeather() {
   server.send(200, "application/json", "{\"ok\":1}");
 }
 
-// /weather/auto?on=0|1 —— 是否允许 Claude 事件打断天气视图
+// /weather/auto?on=0|1 —— 是否允许 Agent（Codex）事件打断天气视图
 void routeWeatherAuto() {
   noteUserActivity();
   if (server.hasArg("on")) {
@@ -2189,7 +2217,7 @@ void loop() {
     }
   }
 
-  // 天气视图下的 Claude 状态：10 分钟超时自动清除
+  // 天气视图下的 Agent（Codex）状态：10 分钟超时自动清除
   if (currentView == VIEW_WEATHER && aiMode != AI_MODE_NONE && !busy &&
       now - aiLastStateAt >= AI_MODE_IDLE_TIMEOUT_MS) {
     clearAiMode();
