@@ -969,12 +969,21 @@ static const uint8_t CODEX_ICON[24 * 3] PROGMEM = {
   0x00, 0x1F, 0x00,
 };
 
-void drawCodexIcon(int16_t x, int16_t y, uint16_t col) {
-  tft.drawBitmap(x, y, CODEX_ICON, 24, 24, col);
+// 迷你 Clawd 螃蟹（复用 LOGO_TRIS 矢量，缩到 ~24px）
+void drawMiniClawd(int16_t cx, int16_t cy, uint16_t col) {
+  const float sc = 0.13f;
+  for (uint16_t i = 0; i < LOGO_TRI_COUNT; i++) {
+    int16_t x1 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][0]) - LOGO_CX) * sc) + cx;
+    int16_t y1 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][1]) - LOGO_CY) * sc) + cy;
+    int16_t x2 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][2]) - LOGO_CX) * sc) + cx;
+    int16_t y2 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][3]) - LOGO_CY) * sc) + cy;
+    int16_t x3 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][4]) - LOGO_CX) * sc) + cx;
+    int16_t y3 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][5]) - LOGO_CY) * sc) + cy;
+    tft.fillTriangle(x1, y1, x2, y2, x3, y3, col);
+  }
 }
 
-// 天气视图中部显示当前 Agent（Codex）状态（CLEAR 与性能行之间）
-// 清掉旧状态再画，aiMode 为 NONE 时只清空
+// 天气视图中部显示当前 Claude 状态（CLEAR 与性能行之间）
 void drawWeatherAiStatus() {
   const int16_t y = 122;
   tft.fillRect(0, y - 4, DISP_W, 28, C_DARKBG);
@@ -990,11 +999,11 @@ void drawWeatherAiStatus() {
     default: return;
   }
 
-  // Codex 标志 + 状态文字，整体居中
+  // Clawd 小螃蟹 + 状态文字，整体居中
   const int16_t labelW = strlen(label) * 12;
   const int16_t groupW = labelW + 34;
   const int16_t gx = (DISP_W - groupW) / 2;
-  drawCodexIcon(gx, y - 2, C_ORANGE);
+  drawMiniClawd(gx + 13, y + 10, C_ORANGE);
   tft.setTextColor(C_ORANGE); tft.setTextSize(2);
   tft.setCursor(gx + 34, y); tft.print(label);
 }
