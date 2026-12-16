@@ -969,17 +969,25 @@ static const uint8_t CODEX_ICON[24 * 3] PROGMEM = {
   0x00, 0x1F, 0x00,
 };
 
-// 迷你 Clawd 螃蟹（复用 LOGO_TRIS 矢量，缩到 ~24px）
-void drawMiniClawd(int16_t cx, int16_t cy, uint16_t col) {
-  const float sc = 0.13f;
-  for (uint16_t i = 0; i < LOGO_TRI_COUNT; i++) {
-    int16_t x1 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][0]) - LOGO_CX) * sc) + cx;
-    int16_t y1 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][1]) - LOGO_CY) * sc) + cy;
-    int16_t x2 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][2]) - LOGO_CX) * sc) + cx;
-    int16_t y2 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][3]) - LOGO_CY) * sc) + cy;
-    int16_t x3 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][4]) - LOGO_CX) * sc) + cx;
-    int16_t y3 = (int16_t)((pgm_read_word(&LOGO_TRIS[i][5]) - LOGO_CY) * sc) + cy;
-    tft.fillTriangle(x1, y1, x2, y2, x3, y3, col);
+// Clawd 像素小螃蟹 logo（10x8，来自官方像素图）
+static const uint8_t CLAWD_LOGO[] PROGMEM = {
+  0x01, 0xFE, 0x01, 0xFE, 0x03, 0x7B, 0x03, 0xFF,
+  0x01, 0xFE, 0x01, 0xFE, 0x01, 0x4A, 0x01, 0x4A,
+};
+
+// 放大绘制像素 logo（scale 倍，居中于 cx,cy）
+void drawClawdPixelLogo(int16_t cx, int16_t cy, uint8_t scale, uint16_t col) {
+  const int16_t w = 10 * scale, h = 8 * scale;
+  const int16_t ox = cx - w / 2, oy = cy - h / 2;
+  for (uint8_t r = 0; r < 8; r++) {
+    const uint8_t hi = pgm_read_byte(&CLAWD_LOGO[r * 2]);
+    const uint8_t lo = pgm_read_byte(&CLAWD_LOGO[r * 2 + 1]);
+    const uint16_t bits = ((uint16_t)hi << 8) | lo;
+    for (uint8_t c = 0; c < 10; c++) {
+      if (bits & (0x0200 >> c)) {
+        tft.fillRect(ox + c * scale, oy + r * scale, scale, scale, col);
+      }
+    }
   }
 }
 
@@ -999,13 +1007,14 @@ void drawWeatherAiStatus() {
     default: return;
   }
 
-  // Clawd 小螃蟹 + 状态文字，整体居中
+  // Clawd 像素小螃蟹 + 状态文字，整体居中
   const int16_t labelW = strlen(label) * 12;
-  const int16_t groupW = labelW + 34;
+  const int16_t iconW = 30;   // 10px * scale 3
+  const int16_t groupW = labelW + iconW + 8;
   const int16_t gx = (DISP_W - groupW) / 2;
-  drawMiniClawd(gx + 13, y + 10, C_ORANGE);
+  drawClawdPixelLogo(gx + iconW / 2, y + 11, 3, C_ORANGE);
   tft.setTextColor(C_ORANGE); tft.setTextSize(2);
-  tft.setCursor(gx + 34, y); tft.print(label);
+  tft.setCursor(gx + iconW + 8, y); tft.print(label);
 }
 
 // 底部两行系统状态（由外部推送），加大字号 + 高亮色 + 左对齐
