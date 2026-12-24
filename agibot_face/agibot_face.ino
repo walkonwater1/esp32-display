@@ -1,16 +1,17 @@
 /*
- * 智元 AgiBot X2 风格表情屏 · ESP32-C3 + ST7789 240×240
+ * 智元 AgiBot X2 风格表情屏 · ESP32-S3 + ST7789 240×240
  *
  * 参考智元灵犀 X2 表情 ID 体系（平静/卖萌/快乐/狂喜/悲伤/同情/疑惑/震惊/
  * 撒娇/严肃/思考/愤怒/加倍愤怒/崇拜/无聊/睡着/充电/异常等），
  * 2D 屏幕上的卡通眼睛 + 眉毛 + 嘴巴 + 粒子/符号特效实现，
  * 带平滑过渡、自动眨眼、视线漂移、呼吸/弹跳、抖动与表情切换动画。
  *
- * 屏幕接线与 clawd_mochi 相同：
- *   SDA/GPIO10  SCL/GPIO8  RST/GPIO2  DC/GPIO1  CS/GPIO4  BL/GPIO3
+ * ESP32-S3 接线：
+ *   屏幕 VCC->3V3  GND->GND  SCL->GPIO6  SDA->GPIO7  RES->GPIO8  DC->GPIO5  BLK->GPIO13  CS->GND
+ *   按键 K1->GPIO10(上一个)  K2->GPIO11(下一个)  K3->GPIO12(自动轮播)  K4->GPIO15(暂停)
  *
  * 串口 115200 可输入表情 ID（如 90）或名称（如 happy）切换并暂停轮播，
- * 输入 a 恢复自动轮播，n 下一个表情。
+ * 输入 a 恢复自动轮播，n 下一个表情，p 暂停。
  */
 
 #include <Adafruit_GFX.h>
@@ -20,10 +21,22 @@
 #include <ctype.h>
 #include "FaceAnimator.h"
 
-#define TFT_CS  4
-#define TFT_DC  1
-#define TFT_RST 2
-#define TFT_BLK 3
+#define TFT_CS  -1    // CS 接地，不使用
+#define TFT_DC  5
+#define TFT_RST 8
+#define TFT_BLK 13
+#define TFT_SCK 6
+#define TFT_MOSI 7
+
+#define BTN_K1 10     // 上一个表情
+#define BTN_K2 11     // 下一个表情
+#define BTN_K3 12     // 自动轮播
+#define BTN_K4 15     // 暂停
+
+const uint8_t BTN_PINS[4] = { BTN_K1, BTN_K2, BTN_K3, BTN_K4 };
+bool btnLastState[4] = { true, true, true, true };
+uint32_t btnLastChange[4] = { 0, 0, 0, 0 };
+const uint32_t BTN_DEBOUNCE_MS = 40;
 
 Adafruit_ST7789 tft = Adafruit_ST7789(TFT_CS, TFT_DC, TFT_RST);
 FaceAnimator face;
@@ -114,13 +127,42 @@ void handleSerial(uint32_t now) {
   }
 }
 
+void prevExpression(uint32_t now) {
+  int idx = face.currentIndex() - 1;
+  if (idx < 0) idx = face.count() - 1;
+  face.setExpression(idx, false, now);
+}
+
+void handleButtons(uint32_t now) {
+  for (uint8_t i = 0; i < 4; i++) {
+    bool cur = digitalRead(BTN_PINS[i]);
+    if (cur != btnLastState[i] && now - btnLastChange[i] >= BTN_DEBOUNCE_MS) {
+      btnLastState[i] = cur;
+      btnLastChange[i] = now;
+      if (!cur) {   // 按下（低电平）
+        switch (i) {
+          case 0: face.setAutoCycle(false); prevExpression(now); Serial.println("K1 prev"); break;
+          case 1: face.setAutoCycle(false); face.nextExpression(now); Serial.println("K2 next"); break;
+          case 2: face.setAutoCycle(true);  Serial.println("K3 auto ON"); break;
+          case 3: face.setAutoCycle(false); Serial.println("K4 pause"); break;
+        }
+      }
+    }
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(300);
 
+  for (uint8_t i = 0; i < 4; i++) {
+    pinMode(BTN_PINS[i], INPUT_PULLUP);
+    btnLastState[i] = digitalRead(BTN_PINS[i]);
+  }
+
   pinMode(TFT_BLK, OUTPUT);
   digitalWrite(TFT_BLK, HIGH);
-  SPI.begin(8, -1, 10, TFT_CS); // SCK=8, MOSI=10
+  SPI.begin(TFT_SCK, -1, TFT_MOSI, TFT_CS); // SCK=6, MOSI=7
   tft.init(240, 240);
   tft.setSPISpeed(40000000);
   tft.setRotation(1);
@@ -148,6 +190,7 @@ void loop() {
   }
   uint32_t now = millis();
   handleSerial(now);
+  handleButtons(now);
   face.update(now);
   drawLabel();
 
