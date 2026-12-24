@@ -27,6 +27,8 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
+#include <new>
+#include "FaceAnimator.h"
 
 // ── Pins ──────────────────────────────────────────────────────
 #define TFT_CS  4
@@ -84,6 +86,7 @@ uint16_t C_ORANGE, C_DARKBG, C_MUTED, C_GREEN, C_YELLOW, C_CYAN;
 #define VIEW_CODE        2
 #define VIEW_DRAW        3
 #define VIEW_WEATHER     4
+#define VIEW_AGIBOT      5
 
 #define AI_MODE_NONE          0
 #define AI_MODE_SESSION_START 1
@@ -136,6 +139,10 @@ bool          autoClaudeView     = true;
 // 由外部（如 RK3588）推送的两行系统状态
 String sysLine1 = "RK3588 --";
 String sysLine2 = "no data";
+
+// ── 智元 AgiBot 表情（Zenoh / micro-ROS 远程驱动）───────────────
+FaceAnimator agiFace;
+uint16_t* agiFrameBuf = nullptr;
 
 // ── Terminal ──────────────────────────────────────────────────
 #define TERM_COLS      15
@@ -658,6 +665,8 @@ void startAiMode(uint8_t mode) {
   aiFrameIndex = 0;
   aiLastFrameAt = millis();
   aiLastStateAt = aiLastFrameAt;
+  // 智元表情视图：表情由 RK3588 通过 /expr 驱动，不被 Claude 事件打断
+  if (currentView == VIEW_AGIBOT) return;
   // 用户选择"天气不被 Agent 打断"时，记录状态并在天气视图显示，不切屏
   if (!autoClaudeView && currentView == VIEW_WEATHER) {
     drawWeatherAiStatus();
@@ -1070,6 +1079,14 @@ void drawWeatherView() {
 
   // 两行系统状态
   drawSysLines();
+}
+
+// 智元 AgiBot 表情视图（每帧调用，带平滑动画）
+void drawAgibotFrame(uint32_t now) {
+  if (!agiFrameBuf) return;
+  agiFace.update(now);
+  agiFace.render(agiFrameBuf, now);
+  tft.drawRGBBitmap(0, 0, agiFrameBuf, FaceAnimator::W, FaceAnimator::ACTIVE_H);
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -1938,6 +1955,7 @@ void routeRedraw() {
     case VIEW_CODE:        drawCodeView();   break;
     case VIEW_DRAW:        tft.fillScreen(drawBgColor); break;
     case VIEW_WEATHER:     drawWeatherView(); break;
+    case VIEW_AGIBOT:      break;   // 由 loop 每帧渲染
   }
   server.send(200, "application/json", "{\"ok\":1}");
 }
@@ -2064,6 +2082,49 @@ void routeSys() {
   server.send(200, "application/json", "{\"ok\":1}");
 }
 
+// /expr?id=90 | /expr?name=HAPPY | /expr?auto=1 —— 智元表情控制（Zenoh/ROS2 远程驱动）
+void routeExpr() {
+  noteUserActivity();
+  if (!agiFrameBuf) {
+    server.send(200, "application/json", "{\"ok\":0,\"error\":\"no buffer\"}");
+    return;
+  }
+  clearAiMode();
+  currentView = VIEW_AGIBOT;
+  termMode = false;
+  const uint32_t now = millis();
+
+  if (server.hasArg("auto")) {
+    agiFace.setAutoCycle(server.arg("auto") == "1");
+  } else if (server.hasArg("id") || server.hasArg("name")) {
+    int idx = -1;
+    if (server.hasArg("id")) {
+      int id = server.arg("id").toInt();
+      for (int i = 0; i < agiFace.count(); i++)
+        if (agiFace.expressionId(i) == id) { idx = i; break; }
+    } else {
+      String name = server.arg("name");
+      for (int i = 0; i < agiFace.count(); i++)
+        if (strcasecmp(agiFace.expressionName(i), name.c_str()) == 0) { idx = i; break; }
+    }
+    if (idx >= 0) {
+      agiFace.setAutoCycle(false);
+      agiFace.setExpression(idx, false, now);
+    } else {
+      server.send(200, "application/json", "{\"ok\":0,\"error\":\"unknown expression\"}");
+      return;
+    }
+  } else {
+    // 无参数只切到表情视图，保持当前表情，不开启自动轮播
+    agiFace.setAutoCycle(false);
+  }
+  char resp[96];
+  snprintf(resp, sizeof(resp), "{\"ok\":1,\"id\":%d,\"name\":\"%s\",\"auto\":%s}",
+           agiFace.currentId(), agiFace.currentName(),
+           agiFace.autoCycle() ? "true" : "false");
+  server.send(200, "application/json", resp);
+}
+
 // Convert RGB565 back to #RRGGBB for state endpoint
 String rgb565ToHex(uint16_t c) {
   uint8_t r = ((c >> 11) & 0x1F) << 3;
@@ -2095,6 +2156,11 @@ void routeState() {
     default:                    j += "none"; break;
   }
   j += "\"";
+  if (agiFrameBuf) {
+    j += ",\"expr_id\":"; j += agiFace.currentId();
+    j += ",\"expr_name\":\""; j += agiFace.currentName(); j += "\"";
+    j += ",\"expr_auto\":"; j += agiFace.autoCycle() ? "true" : "false";
+  }
   j += "}";
   server.send(200, "application/json", j);
 }
@@ -2108,6 +2174,15 @@ void routeNotFound() { server.send(404, "text/plain", "not found"); }
 void setup() {
   Serial.begin(115200);
   delay(100);
+
+  // 智元表情帧缓冲：仅 ACTIVE_H 行（240×216×2 = 103680 字节）。
+  // 必须在 WiFi 启动前分配，WiFi 初始化后堆碎片化容易拿不到这么大的连续块；
+  // 用 nothrow，内存不足时返回 nullptr 而不是 abort 导致重启循环。
+  agiFrameBuf = new (std::nothrow) uint16_t[FaceAnimator::W * FaceAnimator::ACTIVE_H];
+  if (agiFrameBuf) {
+    agiFace.setAutoCycle(false);
+    agiFace.setExpression(0, true, millis());
+  }
 
   pinMode(TFT_BLK, OUTPUT);
   setBacklight(true);
@@ -2172,14 +2247,16 @@ void setup() {
   server.on("/weather/auto", HTTP_GET, routeWeatherAuto);
   server.on("/weather/city", HTTP_GET, routeWeatherCity);
   server.on("/sys",         HTTP_GET, routeSys);
+  server.on("/expr",        HTTP_GET, routeExpr);
   server.on("/state",       HTTP_GET, routeState);
   server.onNotFound(routeNotFound);
+
   server.begin();
 
   if (!inSetupMode) {
-    // 默认启动进入天气 + 性能监测视图
-    weatherRefreshPending = true;
-    drawWeatherView();
+    // 默认启动进入智元表情视图（固定 CALM，可通过 /expr 远程切换）
+    if (agiFrameBuf) { currentView = VIEW_AGIBOT; termMode = false; }
+    else { weatherRefreshPending = true; drawWeatherView(); }
   }
 }
 
@@ -2240,5 +2317,10 @@ void loop() {
       now - aiLastStateAt >= AI_MODE_IDLE_TIMEOUT_MS) {
     clearAiMode();
     drawWeatherAiStatus();
+  }
+
+  // 智元表情：每帧平滑渲染
+  if (currentView == VIEW_AGIBOT) {
+    drawAgibotFrame(now);
   }
 }
