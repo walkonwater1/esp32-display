@@ -135,6 +135,8 @@ bool          weatherFetching      = false;
 bool          weatherRefreshPending = false;
 // Agent（Codex）事件到来时是否自动切回表情视图（false = 天气视图不被 Agent 事件打断）
 bool          autoClaudeView     = true;
+// 默认上电视图：0 = 天气性能，1 = 智元表情（网页可配置并持久化）
+uint8_t       defaultBootView    = 0;
 
 // 由外部（如 RK3588）推送的两行系统状态
 String sysLine1 = "RK3588 --";
@@ -1427,6 +1429,18 @@ canvas{width:100%;border-radius:8px;border:1.5px solid #38343a;
   </button>
 </div>
 
+<div class="sec">// 智元表情 (19)</div>
+<div class="vgrid" id="exprGrid"></div>
+<div class="ctrl" style="margin-top:8px">
+  <button class="cbtn" id="exprAutoBtn" onclick="toggleExprAuto()">自动轮播</button>
+</div>
+
+<div class="sec">// 默认上电视图</div>
+<div class="ctrl">
+  <button class="cbtn" id="bootWeather" onclick="setBootView('weather')">天气性能</button>
+  <button class="cbtn" id="bootAgibot" onclick="setBootView('agibot')">智元表情</button>
+</div>
+
 <div class="sec">// Codex 联动</div>
 <div class="ctrl">
   <button class="cbtn on" id="autoBtn" onclick="toggleAuto()">Codex 事件切回表情</button>
@@ -1620,6 +1634,58 @@ async function setFace(name) {
   toast(labels[name] || name);
 }
 
+// ── 智元 AgiBot 19 表情 ───────────────────────────────────────────
+const EXPRS = [
+  [10,'CALM','平静'],[20,'GAME','游戏'],[30,'CUTE','可爱'],[60,'BORED','无聊'],
+  [70,'ERROR','错误'],[80,'SLEEP','睡觉'],[90,'HAPPY','开心'],[100,'ECSTATIC','狂喜'],
+  [110,'SAD','伤心'],[120,'SYMPATHY','同情'],[130,'CONFUSED','困惑'],[140,'SHOCKED','震惊'],
+  [150,'COQUETTISH','俏皮'],[160,'SERIOUS','严肃'],[170,'THINKING','思考'],
+  [180,'ANGRY','生气'],[190,'FURIOUS','暴怒'],[200,'WORSHIP','崇拜'],[220,'CHARGING','充电']
+];
+let exprAuto = false;
+function renderExprs() {
+  const g = document.getElementById('exprGrid');
+  g.innerHTML = EXPRS.map(([id,nm,cn]) =>
+    `<button class="vbtn" data-e="${id}" onclick="setExpr(${id})">` +
+    `<span class="ic">&#9786;</span><span class="nm">${cn}</span>` +
+    `<span class="ht">${nm}</span></button>`).join('');
+}
+async function setExpr(id) {
+  if (isBusy || termOpen || canvasOpen) return;
+  if (!await req('/expr?id=' + id)) return;
+  exprAuto = false;
+  syncExprAuto();
+  document.querySelectorAll('#exprGrid .vbtn').forEach(b =>
+    b.classList.toggle('active', parseInt(b.dataset.e) === id));
+  document.querySelectorAll('.vgrid:not(#exprGrid) .vbtn').forEach(b => b.classList.remove('active'));
+  const e = EXPRS.find(x => x[0] === id);
+  toast((e ? e[2] : '表情') + ' / ' + (e ? e[1] : id));
+}
+async function toggleExprAuto() {
+  exprAuto = !exprAuto;
+  if (await req('/expr?auto=' + (exprAuto ? 1 : 0))) {
+    syncExprAuto();
+    document.querySelectorAll('#exprGrid .vbtn').forEach(b => b.classList.remove('active'));
+    toast(exprAuto ? '自动轮播已开启' : '自动轮播已停止');
+  } else exprAuto = !exprAuto;
+}
+function syncExprAuto() {
+  const b = document.getElementById('exprAutoBtn');
+  b.textContent = exprAuto ? '停止轮播' : '自动轮播';
+  b.classList.toggle('on', exprAuto);
+}
+
+// ── 默认上电视图 ──────────────────────────────────────────────────
+async function setBootView(v) {
+  if (!await req('/bootview?view=' + v)) return;
+  syncBootView(v);
+  toast('默认上电：' + (v === 'agibot' ? '智元表情' : '天气性能'));
+}
+function syncBootView(v) {
+  document.getElementById('bootWeather').classList.toggle('on', v !== 'agibot');
+  document.getElementById('bootAgibot').classList.toggle('on', v === 'agibot');
+}
+
 // ── Logo animations (kept for startup, not exposed in UI) ──────
 
 // ── Backlight ───────────────────────────────────────────────────
@@ -1766,9 +1832,19 @@ async function clearAll() {
 
 // Init: sync speed and backlight from ESP32, reset bg to default
 (async () => {
+  renderExprs();
   try {
     const r = await fetch('/state');
     const j = await r.json();
+    // Sync boot view
+    syncBootView(j.boot_view || 'weather');
+    // Sync AgiBot expression state
+    exprAuto = j.expr_auto === true;
+    syncExprAuto();
+    if (j.expr_id) {
+      document.querySelectorAll('#exprGrid .vbtn').forEach(b =>
+        b.classList.toggle('active', parseInt(b.dataset.e) === j.expr_id));
+    }
     // Sync speed
     const spd = j.speed || 1;
     document.getElementById('spd').value = spd;
@@ -2026,6 +2102,7 @@ void loadWeatherConfig() {
   weatherLon     = preferences.getFloat("wlon", 121.4737f);
   weatherCity    = preferences.getString("wcity", "Shanghai");
   autoClaudeView = preferences.getBool("autocv", true);
+  defaultBootView = preferences.getUChar("defview", 0);
   preferences.end();
 }
 
@@ -2035,7 +2112,20 @@ void saveWeatherConfig() {
   preferences.putFloat("wlon", weatherLon);
   preferences.putString("wcity", weatherCity);
   preferences.putBool("autocv", autoClaudeView);
+  preferences.putUChar("defview", defaultBootView);
   preferences.end();
+}
+
+// /bootview?view=weather|agibot —— 设置默认上电视图并持久化
+void routeBootView() {
+  noteUserActivity();
+  if (server.hasArg("view")) {
+    String v = server.arg("view");
+    defaultBootView = (v == "agibot") ? 1 : 0;
+    saveWeatherConfig();
+  }
+  server.send(200, "application/json", String("{\"ok\":1,\"view\":\"") +
+              (defaultBootView == 1 ? "agibot" : "weather") + "\"}");
 }
 
 // /weather —— 切到天气视图并触发刷新
@@ -2144,6 +2234,7 @@ void routeState() {
   j += ",\"setup\":";  j += inSetupMode ? "true" : "false";
   j += ",\"ai_mode\":"; j += aiMode;
   j += ",\"auto_claude\":"; j += autoClaudeView ? "true" : "false";
+  j += ",\"boot_view\":\""; j += (defaultBootView == 1 ? "agibot" : "weather"); j += "\"";
   j += ",\"weather_valid\":"; j += weather.valid ? "true" : "false";
   j += ",\"weather_city\":\""; j += weatherCity; j += "\"";
   j += ",\"ai_mode_name\":\"";
@@ -2246,6 +2337,7 @@ void setup() {
   server.on("/weather",     HTTP_GET, routeWeather);
   server.on("/weather/auto", HTTP_GET, routeWeatherAuto);
   server.on("/weather/city", HTTP_GET, routeWeatherCity);
+  server.on("/bootview",    HTTP_GET, routeBootView);
   server.on("/sys",         HTTP_GET, routeSys);
   server.on("/expr",        HTTP_GET, routeExpr);
   server.on("/state",       HTTP_GET, routeState);
@@ -2254,9 +2346,13 @@ void setup() {
   server.begin();
 
   if (!inSetupMode) {
-    // 默认启动进入智元表情视图（固定 CALM，可通过 /expr 远程切换）
-    if (agiFrameBuf) { currentView = VIEW_AGIBOT; termMode = false; }
-    else { weatherRefreshPending = true; drawWeatherView(); }
+    // 按网页配置的默认上电视图启动（0=天气性能，1=智元表情）
+    if (defaultBootView == 1 && agiFrameBuf) {
+      currentView = VIEW_AGIBOT; termMode = false;
+    } else {
+      weatherRefreshPending = true;
+      drawWeatherView();
+    }
   }
 }
 
