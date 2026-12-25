@@ -1298,58 +1298,12 @@ static void xyDrawChar(int c, int shineX) {
     }
   }
 }
-// 按亮度比例调暗 RGB565
-static uint16_t xyDim(uint16_t col, int pct) {
-  int r = ((col >> 11) & 0x1F) << 3;
-  int g = ((col >> 5)  & 0x3F) << 2;
-  int b = (col & 0x1F) << 3;
-  return tft.color565(r * pct / 100, g * pct / 100, b * pct / 100);
-}
-// 降采样块渲染：block 越大越"糊"，pct 控制亮度
-static void xyDrawBlurred(int block, int pct) {
-  uint16_t p = 0;
-  while (true) {
-    uint8_t y = pgm_read_byte(&XY_SEGS[p]);
-    if (y == 0xFF) break;
-    uint8_t n = pgm_read_byte(&XY_SEGS[p + 1]);
-    p += 2;
-    int by = (y / block) * block;
-    for (int i = 0; i < n; i++) {
-      uint8_t x1 = pgm_read_byte(&XY_SEGS[p]);
-      uint8_t x2 = pgm_read_byte(&XY_SEGS[p + 1]);
-      uint8_t tp = pgm_read_byte(&XY_SEGS[p + 2]);
-      p += 3;
-      uint16_t col = xyDim((tp == 2) ? xyBlue(y) : xySilver(y), pct);
-      int bx1 = (x1 / block) * block;
-      int bx2 = ((x2 + block - 1) / block) * block;
-      for (int bx = bx1; bx <= bx2; bx += block)
-        tft.fillRect(bx, by, block, block, col);
-    }
-  }
-  const int hy0 = 176, gap = 6, startX = 47;
-  uint16_t hcol = xyDim(tft.color565(242, 246, 255), pct);
-  for (int c = 0; c < 4; c++) {
-    int cx = startX + c * (32 + gap);
-    for (int r = 0; r < 32; r += block) {
-      for (int b = 0; b < 32; b += block) {
-        bool on = false;
-        for (int dr = 0; dr < block && r + dr < 32 && !on; dr++) {
-          uint32_t bits = pgm_read_dword(&HZ_BITS[c * 32 + r + dr]);
-          for (int db = 0; db < block && b + db < 32; db++) {
-            if (bits & (1UL << (31 - (b + db)))) { on = true; break; }
-          }
-        }
-        if (on) tft.fillRect(cx + b, hy0 + r, block, block, hcol);
-      }
-    }
-  }
-}
 void animXinyuanBoot() {
   clearAiMode();
   busy = true;
-  tft.fillScreen(0x0000);   // 全程仅此一次全屏清黑
+  tft.fillScreen(0x0000);   // 全程仅此一次清屏，避免帧间黑闪
 
-  // 1) 能量扫描线：局部擦除上一条
+  // 1) 能量扫描线：局部擦除上一条，不做全屏清
   int prevY = -1;
   for (int y = 20; y <= 210; y += 8) {
     if (prevY >= 0) tft.fillRect(0, prevY - 2, DISP_W, 6, 0x0000);
@@ -1357,21 +1311,38 @@ void animXinyuanBoot() {
     tft.drawFastHLine(60, y, 120, tft.color565(0, 190, 255));
     prevY = y;
     server.handleClient();
-    delay(speedMs(4));
+    delay(speedMs(5));
   }
   if (prevY >= 0) tft.fillRect(0, prevY - 2, DISP_W, 6, 0x0000);
 
-  // 2) 由模糊到清晰：块由大到小 + 亮度由暗到亮，局部重绘 logo 区
-  static const uint8_t blocks[]  = {10, 7, 5, 3, 2, 1};
-  static const uint8_t brights[] = {30, 45, 60, 78, 92, 100};
-  for (int lv = 0; lv < 6; lv++) {
-    tft.fillRect(44, 42, 152, 170, 0x0000);   // 局部清，绝不全屏
-    xyDrawBlurred(blocks[lv], brights[lv]);
-    server.handleClient();
-    delay(speedMs(lv == 5 ? 120 : 170));
+  // 2) 逐行增量显影 N 形 + 蓝块（只画新行）
+  uint16_t p = 0;
+  int drawnTo = 46;
+  while (true) {
+    uint8_t y = pgm_read_byte(&XY_SEGS[p]);
+    if (y == 0xFF) break;
+    uint8_t n = pgm_read_byte(&XY_SEGS[p + 1]);
+    p += 2;
+    if (y <= drawnTo) { p += n * 3; continue; }
+    for (int i = 0; i < n; i++) {
+      uint8_t x1 = pgm_read_byte(&XY_SEGS[p]);
+      uint8_t x2 = pgm_read_byte(&XY_SEGS[p + 1]);
+      uint8_t tp = pgm_read_byte(&XY_SEGS[p + 2]);
+      p += 3;
+      tft.drawFastHLine(x1, y, x2 - x1 + 1, (tp == 2) ? xyBlue(y) : xySilver(y));
+    }
+    drawnTo = y;
+    if ((y & 1) == 0) { server.handleClient(); delay(speedMs(6)); }
   }
 
-  // 3) 高光扫过：基础色覆盖旧高光 + 叠加新高光，无清屏
+  // 3)「新元世界」逐字点亮（纯增量）
+  for (int c = 0; c < 4; c++) {
+    xyDrawChar(c, -1);
+    server.handleClient();
+    delay(speedMs(140));
+  }
+
+  // 4) 高光扫过：基础色覆盖旧高光 + 叠加新高光，无清屏
   for (int sx = -40; sx <= 280; sx += 8) {
     xyDrawLogo(sx);
     for (int c = 0; c < 4; c++) xyDrawChar(c, sx);
