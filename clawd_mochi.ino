@@ -1254,44 +1254,46 @@ static uint16_t xyShine(uint16_t col, int dist) {
   int b = (col & 0x1F) << 3;
   return tft.color565(min(255, r + k), min(255, g + k), min(255, b + k));
 }
-// revealY: 显示到哪一行; shineX: 高光中心 x(<0 关闭); textChars: 显示几个汉字
-static void xyRender(int revealY, int shineX, int textChars) {
-  tft.fillScreen(0x0000);
+// 无清屏重绘整个图形（shineX<0 用基础色，>=0 叠加高光）
+static void xyDrawLogo(int shineX) {
   uint16_t p = 0;
   while (true) {
     uint8_t y = pgm_read_byte(&XY_SEGS[p]);
     if (y == 0xFF) break;
     uint8_t n = pgm_read_byte(&XY_SEGS[p + 1]);
     p += 2;
-    if (y <= revealY) {
-      for (int i = 0; i < n; i++) {
-        uint8_t x1 = pgm_read_byte(&XY_SEGS[p]);
-        uint8_t x2 = pgm_read_byte(&XY_SEGS[p + 1]);
-        uint8_t tp = pgm_read_byte(&XY_SEGS[p + 2]);
-        p += 3;
-        uint16_t base = (tp == 2) ? xyBlue(y) : xySilver(y);
+    for (int i = 0; i < n; i++) {
+      uint8_t x1 = pgm_read_byte(&XY_SEGS[p]);
+      uint8_t x2 = pgm_read_byte(&XY_SEGS[p + 1]);
+      uint8_t tp = pgm_read_byte(&XY_SEGS[p + 2]);
+      p += 3;
+      uint16_t base = (tp == 2) ? xyBlue(y) : xySilver(y);
+      if (shineX < 0) {
+        tft.drawFastHLine(x1, y, x2 - x1 + 1, base);
+      } else {
         int sx = shineX - (y - 105) * 45 / 100;
         for (int x = x1; x <= x2; x += 3) {
           int xe = min(x + 2, (int)x2);
-          uint16_t col = (shineX >= 0) ? xyShine(base, abs(x - sx)) : base;
-          tft.drawFastHLine(x, y, xe - x + 1, col);
+          tft.drawFastHLine(x, y, xe - x + 1, xyShine(base, abs(x - sx)));
         }
       }
-    } else {
-      p += n * 3;
     }
   }
-  const int hx0 = 47, hy0 = 176, gap = 6;
-  int totalW = textChars * 32 + max(0, textChars - 1) * gap;
-  int startX = (DISP_W - totalW) / 2;
-  for (int c = 0; c < textChars; c++) {
-    int cx = startX + c * (32 + gap);
-    for (int r = 0; r < 32; r++) {
-      uint32_t bits = pgm_read_dword(&HZ_BITS[c * 32 + r]);
-      for (int b = 0; b < 32; b++) {
-        if (bits & (1UL << (31 - b))) {
-          tft.drawPixel(cx + b, hy0 + r, tft.color565(240 - r * 3 / 4, 245 - r / 2, 255));
+}
+// 绘制单个汉字（固定位置，不随字数跳动）
+static void xyDrawChar(int c, int shineX) {
+  const int hy0 = 176, gap = 6, startX = 47;
+  int cx = startX + c * (32 + gap);
+  for (int r = 0; r < 32; r++) {
+    uint32_t bits = pgm_read_dword(&HZ_BITS[c * 32 + r]);
+    for (int b = 0; b < 32; b++) {
+      if (bits & (1UL << (31 - b))) {
+        uint16_t col = tft.color565(240 - r * 3 / 4, 245 - r / 2, 255);
+        if (shineX >= 0) {
+          int sx = shineX - (hy0 + r - 105) * 45 / 100;
+          col = xyShine(col, abs(cx + b - sx));
         }
+        tft.drawPixel(cx + b, hy0 + r, col);
       }
     }
   }
@@ -1299,42 +1301,57 @@ static void xyRender(int revealY, int shineX, int textChars) {
 void animXinyuanBoot() {
   clearAiMode();
   busy = true;
+  tft.fillScreen(0x0000);   // 全程仅此一次清屏，避免帧间黑闪
 
-  // 1) 能量扫描线自上而下掠过
-  tft.fillScreen(0x0000);
+  // 1) 能量扫描线：局部擦除上一条，不做全屏清
+  int prevY = -1;
   for (int y = 20; y <= 210; y += 8) {
+    if (prevY >= 0) tft.fillRect(0, prevY - 2, DISP_W, 6, 0x0000);
     tft.drawFastHLine(36, y, 168, tft.color565(0, 70, 110));
     tft.drawFastHLine(60, y, 120, tft.color565(0, 190, 255));
+    prevY = y;
     server.handleClient();
     delay(speedMs(5));
   }
-  delay(speedMs(80));
+  if (prevY >= 0) tft.fillRect(0, prevY - 2, DISP_W, 6, 0x0000);
 
-  // 2) 激光逐行显影 N 形 + 蓝块
-  for (int y = 47; y <= 164; y += 2) {
-    xyRender(y, -1, 0);
-    int ly = min(y + 2, 170);
-    tft.drawFastHLine(45, ly, 150, tft.color565(0, 110, 180));
-    tft.drawFastHLine(75, ly, 90,  tft.color565(150, 235, 255));
-    server.handleClient();
-    delay(speedMs(6));
+  // 2) 逐行增量显影 N 形 + 蓝块（只画新行）
+  uint16_t p = 0;
+  int drawnTo = 46;
+  while (true) {
+    uint8_t y = pgm_read_byte(&XY_SEGS[p]);
+    if (y == 0xFF) break;
+    uint8_t n = pgm_read_byte(&XY_SEGS[p + 1]);
+    p += 2;
+    if (y <= drawnTo) { p += n * 3; continue; }
+    for (int i = 0; i < n; i++) {
+      uint8_t x1 = pgm_read_byte(&XY_SEGS[p]);
+      uint8_t x2 = pgm_read_byte(&XY_SEGS[p + 1]);
+      uint8_t tp = pgm_read_byte(&XY_SEGS[p + 2]);
+      p += 3;
+      tft.drawFastHLine(x1, y, x2 - x1 + 1, (tp == 2) ? xyBlue(y) : xySilver(y));
+    }
+    drawnTo = y;
+    if ((y & 1) == 0) { server.handleClient(); delay(speedMs(6)); }
   }
 
-  // 3)「新元世界」逐字点亮
-  for (int c = 1; c <= 4; c++) {
-    xyRender(164, -1, c);
+  // 3)「新元世界」逐字点亮（纯增量）
+  for (int c = 0; c < 4; c++) {
+    xyDrawChar(c, -1);
     server.handleClient();
     delay(speedMs(140));
   }
 
-  // 4) 高光扫过整个 logo
+  // 4) 高光扫过：基础色覆盖旧高光 + 叠加新高光，无清屏
   for (int sx = -40; sx <= 280; sx += 8) {
-    xyRender(164, sx, 4);
+    xyDrawLogo(sx);
+    for (int c = 0; c < 4; c++) xyDrawChar(c, sx);
     server.handleClient();
     delay(speedMs(12));
   }
 
-  xyRender(164, -1, 4);
+  xyDrawLogo(-1);
+  for (int c = 0; c < 4; c++) xyDrawChar(c, -1);
   delay(speedMs(1400));
   busy = false;
 }
