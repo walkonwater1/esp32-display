@@ -1283,235 +1283,211 @@ const char INDEX_HTML[] PROGMEM = R"rawhtml(
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Clawd Mochi 控制台</title>
 <style>
+:root{--bg:#070b12;--panel:#111a28;--panel2:#182438;--line:#24344c;
+  --text:#eaf1fb;--muted:#8a9bb5;--accent:#3ddc97;--warn:#f5a623;--blue:#5aa9ff;
+  --shadow:0 8px 28px rgba(0,0,0,.28);--grad:linear-gradient(135deg,#152337,#0f1927)}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-body{background:#1c1c20;font-family:'Courier New',monospace;color:#e8e4dc;
-  display:flex;flex-direction:column;align-items:center;
-  padding:20px 14px 52px;gap:14px;min-height:100vh}
-
-.hdr{text-align:center;padding:2px 0 4px}
-.mascot{font-size:15px;color:#c96a3e;line-height:1.3;font-weight:bold;
-  font-family:'Courier New',monospace;display:block;letter-spacing:1px}
-.sitename{font-size:10px;color:#5a5048;margin-top:8px;letter-spacing:3px}
-
-.sec{width:100%;max-width:390px;font-size:10px;color:#8a8278;
-  letter-spacing:2px;font-weight:bold;padding:0 2px}
-
-/* Busy bar */
-.busy{width:100%;max-width:390px;height:2px;background:#2e2a28;
-  border-radius:1px;overflow:hidden;opacity:0;transition:opacity .2s}
+body{min-height:100vh;background:
+     radial-gradient(900px 500px at 12% -8%,rgba(61,220,151,.08),transparent 60%),
+     radial-gradient(900px 500px at 88% -8%,rgba(90,169,255,.10),transparent 60%),
+     radial-gradient(1200px 600px at 50% -10%,#15283c,var(--bg) 62%);
+  color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:20px 14px 52px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.title{display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;border-radius:12px;background:rgba(61,220,151,.14);border:1px solid rgba(61,220,151,.35);
+  display:grid;place-items:center;color:var(--accent);font-size:21px}
+h1{font-size:19px;margin:0;letter-spacing:.3px}
+.sub{color:var(--muted);font-size:12px;margin-top:3px}
+.badge{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.card{background:var(--grad);border:1px solid var(--line);border-radius:14px;
+  padding:14px;margin-bottom:14px;box-shadow:var(--shadow)}
+.card-h{display:flex;align-items:center;justify-content:space-between;padding:0 0 10px;margin-bottom:12px;
+  border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
+.tag{font-size:11px;font-weight:500;color:var(--muted);padding:2px 7px;border:1px solid var(--line);border-radius:5px}
+.busy{height:2px;background:var(--panel2);border-radius:1px;overflow:hidden;opacity:0;transition:opacity .2s;margin-bottom:12px}
 .busy.show{opacity:1}
-.busy-i{height:100%;width:30%;background:#c96a3e;border-radius:1px;
-  animation:sl 1s linear infinite}
+.busy-i{height:100%;width:30%;background:var(--accent);border-radius:1px;animation:sl 1s linear infinite}
 @keyframes sl{0%{margin-left:-30%}100%{margin-left:100%}}
-
-/* Controls */
-.ctrl{display:flex;gap:8px;width:100%;max-width:390px}
-.cbtn{flex:1;background:#252428;border:1.5px solid #38343a;border-radius:10px;
-  color:#b8b4ac;font-family:'Courier New',monospace;font-size:11px;font-weight:bold;
-  padding:12px 4px;cursor:pointer;text-align:center;transition:all .12s}
-.cbtn:active:not(:disabled){transform:scale(.94)}
+.ctrl{display:flex;gap:8px;flex-wrap:wrap}
+.cbtn{flex:1;min-width:100px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+  color:var(--text);font-size:12px;font-weight:600;padding:11px 6px;cursor:pointer;text-align:center;transition:all .12s}
+.cbtn:active:not(:disabled){transform:scale(.96)}
 .cbtn:disabled{opacity:.3;cursor:default}
-.cbtn.on{border-color:#c96a3e;color:#c96a3e;background:#201408}
-.cbtn.dim{border-color:#2e2a28;color:#4a4540}
-
-/* View grid */
-.vgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;max-width:390px}
-.vbtn{background:#252428;border:1.5px solid #38343a;border-radius:12px;
-  color:#d8d4cc;font-family:'Courier New',monospace;
-  padding:14px 6px 10px;cursor:pointer;text-align:center;
-  transition:all .12s;user-select:none}
-.vbtn:active:not(:disabled){transform:scale(.94)}
+.cbtn.on{border-color:var(--accent);color:var(--accent);background:rgba(61,220,151,.10)}
+.cbtn.dim{border-color:var(--line);color:var(--muted)}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.vbtn{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+  color:var(--text);padding:12px 6px 10px;cursor:pointer;text-align:center;transition:all .12s;user-select:none}
+.vbtn:active:not(:disabled){transform:scale(.96)}
 .vbtn:disabled{opacity:.3;cursor:default}
-.vbtn .ic{font-size:20px;display:block;margin-bottom:4px;line-height:1;color:#c96a3e}
-.vbtn .nm{font-size:12px;font-weight:bold;color:#e8e4dc}
-.vbtn .ht{font-size:9px;color:#8a8278;margin-top:3px}
-.vbtn.active{border-color:#c96a3e;background:#201408}
-.vbtn[data-v="1"].active{border-color:#c96a3e;background:#201408}
-.vbtn[data-v="2"].active{border-color:#4a8acd;background:#0c1628}
-.vbtn[data-v="3"].active{border-color:#38343a;background:#201c18}
-
-/* Speed slider */
-.speed-row{width:100%;max-width:390px;display:flex;align-items:center;gap:10px}
-.sl{font-size:10px;color:#6a6058;white-space:nowrap;min-width:36px}
-input[type=range]{flex:1;accent-color:#c96a3e;cursor:pointer;height:20px}
-.sv{font-size:11px;color:#c96a3e;min-width:44px;text-align:right;font-weight:bold}
-
-/* Terminal */
-.twrap{width:100%;max-width:390px;display:none;flex-direction:column;gap:8px}
+.vbtn .ic{font-size:19px;display:block;margin-bottom:4px;line-height:1;color:var(--accent)}
+.vbtn .nm{font-size:12px;font-weight:600}
+.vbtn .ht{font-size:10px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+.vbtn.active{border-color:var(--accent);background:rgba(61,220,151,.12);box-shadow:0 0 0 1px rgba(61,220,151,.25)}
+.vbtn[data-v="2"].active,.vbtn[data-v="4"].active{border-color:var(--blue);background:rgba(90,169,255,.12)}
+.speed-row{display:flex;align-items:center;gap:10px}
+.sl{font-size:11px;color:var(--muted);white-space:nowrap}
+input[type=range]{flex:1;accent-color:var(--accent);cursor:pointer;height:20px}
+.sv{font-size:12px;color:var(--accent);min-width:36px;text-align:right;font-weight:600}
+.twrap{display:none;flex-direction:column;gap:8px}
 .twrap.open{display:flex}
 .thdr{display:flex;justify-content:space-between;align-items:center}
-.tttl{font-size:11px;color:#28b878;letter-spacing:1px;font-weight:bold}
-.tx{background:#0c1e12;border:2px solid #1a4828;border-radius:9px;
-  color:#28b878;font-family:'Courier New',monospace;font-size:13px;
-  font-weight:bold;padding:10px 18px;cursor:pointer}
-.tx:active{background:#081410}
+.tttl{font-size:12px;color:var(--accent);letter-spacing:1px;font-weight:600}
+.tx{background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--muted);
+  font-size:12px;font-weight:600;padding:8px 14px;cursor:pointer}
 .trow{display:flex;gap:6px}
-.tin{flex:1;background:#0c1018;border:1.5px solid #1a2820;border-radius:9px;
-  color:#40d880;font-family:'Courier New',monospace;font-size:15px;
-  padding:11px;outline:none}
-.tin::placeholder{color:#2a3828}
-.tgo{background:#1a9060;border:none;border-radius:9px;color:#fff;
-  font-family:'Courier New',monospace;font-size:22px;font-weight:bold;
-  padding:11px 16px;cursor:pointer;min-width:52px}
-.tgo:active{background:#0f6040}
-
-/* Canvas */
-.cwrap{width:100%;max-width:390px;background:#222028;border:1.5px solid #38343a;
-  border-radius:12px;padding:12px;flex-direction:column;gap:10px;display:none}
+.tin{flex:1;background:#070c13;border:1px solid var(--line);border-radius:8px;color:var(--accent);
+  font-family:ui-monospace,monospace;font-size:15px;padding:11px;outline:none}
+.tin::placeholder{color:var(--muted)}
+.tgo{background:var(--accent);border:none;border-radius:8px;color:#06130d;font-size:20px;font-weight:bold;
+  padding:10px 16px;cursor:pointer;min-width:50px}
+.cwrap{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+  padding:12px;flex-direction:column;gap:10px;display:none}
 .cwrap.open{display:flex}
-.crow{display:flex;gap:8px}
 .ci{display:flex;flex-direction:column;align-items:center;gap:4px;flex:1}
-.cl{font-size:10px;color:#7a7068;letter-spacing:1px;font-weight:bold}
-.cs{width:100%;height:38px;border-radius:7px;border:1.5px solid #38343a;cursor:pointer;padding:0}
+.cl{font-size:11px;color:var(--muted);letter-spacing:.5px;font-weight:500}
+.cs{width:100%;height:38px;border-radius:7px;border:1px solid var(--line);cursor:pointer;padding:0;background:var(--panel2)}
 .dacts{display:flex;gap:7px}
-.db{flex:1;background:#1c1820;border:1.5px solid #38343a;border-radius:9px;
-  color:#c0bab8;font-family:'Courier New',monospace;font-size:11px;
-  font-weight:bold;padding:11px 4px;cursor:pointer;transition:all .12s}
-.db:active{transform:scale(.95);background:#281838}
-.db.hi{border-color:#c96a3e;color:#c96a3e}
-canvas{width:100%;border-radius:8px;border:1.5px solid #38343a;
+.db{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:9px;color:var(--text);
+  font-size:12px;font-weight:600;padding:11px 4px;cursor:pointer;transition:all .12s}
+.db.hi{border-color:var(--accent);color:var(--accent)}
+canvas{width:100%;border-radius:8px;border:1px solid var(--line);background:#070c13;
   touch-action:none;cursor:crosshair;display:block}
-
-/* Toast */
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);
-  background:#252428;border:1.5px solid #38343a;border-radius:9px;
-  font-size:12px;color:#d8d4cc;padding:7px 16px;opacity:0;
+  background:var(--panel2);border:1px solid var(--line);border-radius:9px;
+  font-size:12px;color:var(--text);padding:8px 16px;opacity:0;
   transition:opacity .18s;pointer-events:none;white-space:nowrap;z-index:99}
 .toast.show{opacity:1}
 </style>
 </head>
 <body>
+<div class="wrap">
+  <header>
+    <div class="title">
+      <div class="logo">&#9678;</div>
+      <div>
+        <h1>Clawd Mochi &middot; 表情屏控制台</h1>
+        <div class="sub">ESP32-C3 &middot; 240&times;240 &middot; 设备状态与表情控制</div>
+      </div>
+    </div>
+    <div class="badge"><span class="dot"></span><span>在线</span></div>
+  </header>
 
-<div class="hdr">
-  <span class="mascot">&#x2590;&#x259B;&#x2588;&#x2588;&#x2588;&#x259C;&#x258C;<br>&#x259C;&#x2588;&#x2588;&#x2588;&#x2588;&#x2588;&#x259B;<br>&#x2598;&#x2598;&nbsp;&#x259D;&#x259D;</span>
-  <div class="sitename">CLAWD &middot; MOCHI &middot; 控制台</div>
-</div>
+  <div class="busy" id="busy"><div class="busy-i"></div></div>
 
-<div class="busy" id="busy"><div class="busy-i"></div></div>
-
-<div class="sec">// 屏幕控制</div>
-<div class="ctrl">
-  <button class="cbtn on" id="blBtn" onclick="toggleBL()">&#9728; 屏幕开启</button>
-</div>
-
-<div class="sec">// 系统</div>
-<div class="ctrl">
-  <button class="cbtn" onclick="openWifiPage()">WiFi 配置</button>
-  <button class="cbtn" onclick="rebootDevice()">重启设备</button>
-</div>
-
-<div class="sec">// 基础表情</div>
-<div class="vgrid">
-  <button class="vbtn active" data-v="0" onclick="setView(0)">
-    <span class="ic">&#9632; &#9632;</span>
-    <span class="nm">普通眼</span>
-    <span class="ht">晃动 + 眨眼</span>
-  </button>
-  <button class="vbtn" data-v="1" onclick="setView(1)">
-    <span class="ic">&gt; &lt;</span>
-    <span class="nm">挤压眼</span>
-    <span class="ht">张开 / 闭合</span>
-  </button>
-  <button class="vbtn" data-v="2" onclick="setView(2)">
-    <span class="ic">{ }</span>
-    <span class="nm">代码模式</span>
-    <span class="ht">打开终端</span>
-  </button>
-  <button class="vbtn" data-v="3" onclick="toggleCanvas()">
-    <span class="ic">&#11035;</span>
-    <span class="nm">画板</span>
-    <span class="ht">在屏幕上绘制</span>
-  </button>
-  <button class="vbtn" data-v="4" onclick="setView(4)">
-    <span class="ic">&#9728;</span>
-    <span class="nm">天气</span>
-    <span class="ht">温度 / 天气</span>
-  </button>
-</div>
-
-<div class="sec">// 智元表情 (19)</div>
-<div class="vgrid" id="exprGrid"></div>
-<div class="ctrl" style="margin-top:8px">
-  <button class="cbtn" id="exprAutoBtn" onclick="toggleExprAuto()">自动轮播</button>
-</div>
-
-<div class="sec">// 默认上电视图</div>
-<div class="ctrl">
-  <button class="cbtn" id="bootWeather" onclick="setBootView('weather')">天气性能</button>
-  <button class="cbtn" id="bootAgibot" onclick="setBootView('agibot')">智元表情</button>
-</div>
-
-<div class="sec">// Codex 联动</div>
-<div class="ctrl">
-  <button class="cbtn on" id="autoBtn" onclick="toggleAuto()">Codex 事件切回表情</button>
-</div>
-
-<div class="sec">// AI 表情</div>
-<div class="vgrid">
-  <button class="vbtn" onclick="setFace('ai_session_start')">
-    <span class="ic">&#9654;</span>
-    <span class="nm">会话开始</span>
-    <span class="ht">ai_session_start</span>
-  </button>
-  <button class="vbtn" onclick="setFace('ai_thinking')">
-    <span class="ic">&#9681;</span>
-    <span class="nm">思考中</span>
-    <span class="ht">ai_thinking</span>
-  </button>
-  <button class="vbtn" onclick="setFace('ai_wait_auth')">
-    <span class="ic">?</span>
-    <span class="nm">等待授权</span>
-    <span class="ht">ai_wait_auth</span>
-  </button>
-  <button class="vbtn" onclick="setFace('ai_executing')">
-    <span class="ic">&#9881;</span>
-    <span class="nm">执行中</span>
-    <span class="ht">ai_executing</span>
-  </button>
-  <button class="vbtn" onclick="setFace('ai_done')">
-    <span class="ic">&#10003;</span>
-    <span class="nm">完成</span>
-    <span class="ht">ai_done</span>
-  </button>
-</div>
-
-<div class="sec">// 动画速度</div>
-<div class="speed-row">
-  <span class="sl">慢</span>
-  <input type="range" id="spd" min="1" max="3" value="1" step="1" oninput="setSpeed(this.value)">
-  <span class="sv" id="spdV">慢</span>
-</div>
-
-<div class="ctrl">
-  <div class="ci" style="flex:1;display:flex;flex-direction:column;gap:4px;align-items:stretch">
-    <span class="cl" style="font-size:10px;color:#8a8278;letter-spacing:1px;font-weight:bold;text-align:center">背景颜色</span>
-    <input type="color" class="cs" id="bgCol" value="#da1100" oninput="onBgChange(this.value)">
+  <div class="card">
+    <div class="card-h"><span>&#9635; 屏幕控制</span><span class="tag">电源 / 系统</span></div>
+    <div class="ctrl">
+      <button class="cbtn on" id="blBtn" onclick="toggleBL()">&#9728; 屏幕开启</button>
+      <button class="cbtn" onclick="openWifiPage()">WiFi 配置</button>
+      <button class="cbtn" onclick="rebootDevice()">重启设备</button>
+    </div>
   </div>
-  <div class="ci" style="flex:1;display:flex;flex-direction:column;gap:4px;align-items:stretch">
-    <span class="cl" style="font-size:10px;color:#8a8278;letter-spacing:1px;font-weight:bold;text-align:center">画笔颜色</span>
-    <input type="color" class="cs" id="penCol" value="#000000">
-  </div>
-</div>
 
-<div class="sec">// 终端</div>
-<div class="twrap" id="twrap">
-  <div class="thdr">
-    <span class="tttl">&#9658; clawd:~$</span>
-    <button class="tx" onclick="closeTerm()">&#x2715; 退出终端</button>
+  <div class="card">
+    <div class="card-h"><span>&#9635; 基础表情与视图</span><span class="tag">5 种</span></div>
+    <div class="vgrid">
+      <button class="vbtn active" data-v="0" onclick="setView(0)">
+        <span class="ic">&#9632; &#9632;</span><span class="nm">普通眼</span><span class="ht">晃动 + 眨眼</span>
+      </button>
+      <button class="vbtn" data-v="1" onclick="setView(1)">
+        <span class="ic">&gt; &lt;</span><span class="nm">挤压眼</span><span class="ht">张开 / 闭合</span>
+      </button>
+      <button class="vbtn" data-v="2" onclick="setView(2)">
+        <span class="ic">{ }</span><span class="nm">代码模式</span><span class="ht">打开终端</span>
+      </button>
+      <button class="vbtn" data-v="3" onclick="toggleCanvas()">
+        <span class="ic">&#11035;</span><span class="nm">画板</span><span class="ht">在屏幕上绘制</span>
+      </button>
+      <button class="vbtn" data-v="4" onclick="setView(4)">
+        <span class="ic">&#9728;</span><span class="nm">天气性能</span><span class="ht">温度 / 天气</span>
+      </button>
+    </div>
   </div>
-  <div class="trow">
-    <input class="tin" id="tin" type="text" placeholder="在这里输入..."
-           autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-    <button class="tgo" onclick="termEnter()">&#8629;</button>
-  </div>
-</div>
 
-<div class="cwrap" id="cwrap">
-  <div class="dacts">
-    <button class="db hi" onclick="clearAll()">&#11035; 清空</button>
-    <button class="db" style="border-color:#28b878;color:#28b878" onclick="toggleCanvas()">&#10003; 完成</button>
+  <div class="card">
+    <div class="card-h"><span>&#9635; 智元 AgiBot 表情</span><span class="tag">19 种</span></div>
+    <div class="vgrid" id="exprGrid"></div>
+    <div class="ctrl" style="margin-top:10px">
+      <button class="cbtn" id="exprAutoBtn" onclick="toggleExprAuto()">自动轮播</button>
+    </div>
   </div>
-  <canvas id="cvs" width="240" height="240"></canvas>
+
+  <div class="card">
+    <div class="card-h"><span>&#9635; 默认上电视图与联动</span><span class="tag">持久化</span></div>
+    <div class="ctrl" style="margin-bottom:8px">
+      <button class="cbtn" id="bootWeather" onclick="setBootView('weather')">默认：天气性能</button>
+      <button class="cbtn" id="bootAgibot" onclick="setBootView('agibot')">默认：智元表情</button>
+    </div>
+    <div class="ctrl">
+      <button class="cbtn on" id="autoBtn" onclick="toggleAuto()">Codex 事件切回表情</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><span>&#9635; Claude / Codex AI 状态</span><span class="tag">5 种</span></div>
+    <div class="vgrid">
+      <button class="vbtn" onclick="setFace('ai_session_start')">
+        <span class="ic">&#9654;</span><span class="nm">会话开始</span><span class="ht">ai_session_start</span>
+      </button>
+      <button class="vbtn" onclick="setFace('ai_thinking')">
+        <span class="ic">&#9681;</span><span class="nm">思考中</span><span class="ht">ai_thinking</span>
+      </button>
+      <button class="vbtn" onclick="setFace('ai_wait_auth')">
+        <span class="ic">?</span><span class="nm">等待授权</span><span class="ht">ai_wait_auth</span>
+      </button>
+      <button class="vbtn" onclick="setFace('ai_executing')">
+        <span class="ic">&#9881;</span><span class="nm">执行中</span><span class="ht">ai_executing</span>
+      </button>
+      <button class="vbtn" onclick="setFace('ai_done')">
+        <span class="ic">&#10003;</span><span class="nm">完成</span><span class="ht">ai_done</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><span>&#9635; 外观与动画</span><span class="tag">速度 / 颜色</span></div>
+    <div class="speed-row" style="margin-bottom:12px">
+      <span class="sl">慢</span>
+      <input type="range" id="spd" min="1" max="3" value="1" step="1" oninput="setSpeed(this.value)">
+      <span class="sv" id="spdV">慢</span>
+    </div>
+    <div class="ctrl">
+      <div class="ci" style="flex:1;display:flex;flex-direction:column;gap:4px;align-items:stretch">
+        <span class="cl">背景颜色</span>
+        <input type="color" class="cs" id="bgCol" value="#da1100" oninput="onBgChange(this.value)">
+      </div>
+      <div class="ci" style="flex:1;display:flex;flex-direction:column;gap:4px;align-items:stretch">
+        <span class="cl">画笔颜色</span>
+        <input type="color" class="cs" id="penCol" value="#000000">
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><span>&#9635; 终端与画板</span><span class="tag">交互</span></div>
+    <div class="twrap" id="twrap">
+      <div class="thdr">
+        <span class="tttl">&#9658; clawd:~$</span>
+        <button class="tx" onclick="closeTerm()">&#x2715; 退出终端</button>
+      </div>
+      <div class="trow">
+        <input class="tin" id="tin" type="text" placeholder="在这里输入..."
+               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+        <button class="tgo" onclick="termEnter()">&#8629;</button>
+      </div>
+    </div>
+    <div class="cwrap" id="cwrap">
+      <div class="dacts">
+        <button class="db hi" onclick="clearAll()">&#11035; 清空</button>
+        <button class="db" style="border-color:var(--accent);color:var(--accent)" onclick="toggleCanvas()">&#10003; 完成</button>
+      </div>
+      <canvas id="cvs" width="240" height="240"></canvas>
+    </div>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
