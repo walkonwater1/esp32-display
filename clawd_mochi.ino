@@ -2177,8 +2177,9 @@ void setup() {
   server.begin();
 
   if (!inSetupMode) {
-    // 默认启动回到表情视图（天气/性能监测仍可在控制台切换）
-    drawNormalEyes();
+    // 默认启动进入天气 + 性能监测视图
+    weatherRefreshPending = true;
+    drawWeatherView();
   }
 }
 
